@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cassert>
 #include <cstddef>
+#include <iostream>
 
-template <typename T>
+template <class T>
 class vector {
 public:
   using value_type = T;
@@ -17,93 +19,240 @@ public:
   using const_iterator = const_pointer;
 
 public:
-  // O(1) nothrow
-  vector() noexcept;
+  vector() noexcept
+      : _data(nullptr)
+      , _size(0)
+      , _capacity(0) {}
 
-  // O(N) strong
-  vector(const vector& other);
+  vector(const vector& other)
+      : vector(other, other._size) {}
 
-  // O(1) strong
-  vector(vector&& other);
+  vector(vector&& other) noexcept
+      : vector() {
+    swap(other);
+  }
 
-  // O(N) strong
-  vector& operator=(const vector& other);
+  vector& operator=(const vector& other) {
+    if (this == &other) {
+      return *this;
+    }
+    vector(other).swap(*this);
+    return *this;
+  }
 
-  // O(1) strong
-  vector& operator=(vector&& other);
+  vector& operator=(vector&& other) noexcept {
+    if (this == &other) {
+      return *this;
+    }
+    vector temp;
+    other.swap(temp);
+    swap(temp);
+    return *this;
+  }
 
-  // O(N) nothrow
-  ~vector() noexcept;
+  vector(std::initializer_list<T> list)
+      : vector() {
+    reserve(list.size());
+    for (const auto& elem : list) {
+      push_back(std::move(elem));
+    }
+  }
 
-  // O(1) nothrow
-  reference operator[](size_t index);
+  ~vector() noexcept {
+    while (_size != 0) {
+      pop_back();
+    }
+    operator delete(_data);
+  }
 
-  // O(1) nothrow
-  const_reference operator[](size_t index) const;
+private:
+  vector(const vector& other, size_t capacity)
+      : _data(capacity == 0 ? nullptr : static_cast<T*>(operator new(sizeof(T) * capacity)))
+      , _size(other._size)
+      , _capacity(capacity) {
+    assert(capacity >= other._size);
 
-  // O(1) nothrow
-  pointer data() noexcept;
+    for (size_t i = 0; i < _size; ++i) {
+      try {
+        new (_data + i) T(other._data[i]);
+      } catch (...) {
+        for (size_t j = 0; j < i; ++j) {
+          _data[j].~T();
+        }
+        operator delete(_data);
+        throw;
+      }
+    }
+  }
 
-  // O(1) nothrow
-  const_pointer data() const noexcept;
+public:
+  reference operator[](size_t index) {
+    assert(index < _size);
+    return _data[index];
+  }
 
-  // O(1) nothrow
-  size_t size() const noexcept;
+  const_reference operator[](size_t index) const {
+    assert(index < _size);
+    return _data[index];
+  }
 
-  // O(1) nothrow
-  reference front();
+  pointer data() noexcept {
+    return _data;
+  }
 
-  // O(1) nothrow
-  const_reference front() const;
+  [[nodiscard]] const_pointer data() const noexcept {
+    return _data;
+  }
 
-  // O(1) nothrow
-  reference back();
+  [[nodiscard]] size_t size() const noexcept {
+    return _size;
+  }
 
-  // O(1) nothrow
-  const_reference back() const;
+  reference front() {
+    return *_data;
+  }
 
-  // O(1)* strong
-  void push_back(const T& value);
+  [[nodiscard]] const_reference front() const {
+    return *_data;
+  }
 
-  // O(1) nothrow
-  void pop_back();
+  reference back() {
+    return _data[_size - 1];
+  }
 
-  // O(1) nothrow
-  bool empty() const noexcept;
+  [[nodiscard]] const_reference back() const {
+    return _data[_size - 1];
+  }
 
-  // O(1) nothrow
-  size_t capacity() const noexcept;
+  void push_back(const_reference value) {
+    assert(_size <= _capacity);
+    if (_size == _capacity) {
+      vector tmp(*this, _capacity == 0 ? 1 : _capacity * 2);
+      tmp.push_back(value);
+      swap(tmp);
+    } else {
+      new (_data + _size) T(value);
+      ++_size;
+    }
+  }
 
-  // O(N) strong
-  void reserve(size_t new_capacity);
+  void push_back(T&& value) {
+    assert(_size <= _capacity);
+    if (_size == _capacity) {
+      vector tmp(*this, _capacity == 0 ? 1 : _capacity * 2);
+      tmp.push_back(std::move(value));
+      swap(tmp);
+    } else {
+      new (_data + _size) T(std::move(value));
+      ++_size;
+    }
+  }
 
-  // O(N) strong
-  void shrink_to_fit();
+  void pop_back() noexcept {
+    assert(_size != 0);
+    --_size;
+    _data[_size].~T();
+  }
 
-  // O(N) nothrow
-  void clear() noexcept;
+  [[nodiscard]] bool empty() const noexcept {
+    return _size == 0;
+  }
 
-  // O(1) nothrow
-  void swap(vector& other) noexcept;
+  [[nodiscard]] size_t capacity() const noexcept {
+    return _capacity;
+  }
 
-  // O(1) nothrow
-  iterator begin() noexcept;
+  void reserve(size_t new_capacity) {
+    if (new_capacity > _capacity) {
+      vector new_vector(*this, new_capacity);
+      swap(new_vector);
+    }
+  }
 
-  // O(1) nothrow
-  iterator end() noexcept;
+  void shrink_to_fit() {
+    if (_capacity != _size) {
+      vector new_vector(*this, _size);
+      swap(new_vector);
+    }
+  }
 
-  // O(1) nothrow
-  const_iterator begin() const noexcept;
+  void clear() noexcept {
+    while (!empty()) {
+      pop_back();
+    }
+  }
 
-  // O(1) nothrow
-  const_iterator end() const noexcept;
+  void swap(vector& other) noexcept {
+    std::swap(_data, other._data);
+    std::swap(_size, other._size);
+    std::swap(_capacity, other._capacity);
+  }
 
-  // O(N) strong
-  iterator insert(const_iterator pos, const T& value);
+  iterator begin() noexcept {
+    return _data;
+  }
 
-  // O(N) nothrow(swap)
-  iterator erase(const_iterator pos);
+  iterator end() noexcept {
+    return _data + _size;
+  }
 
-  // O(N) nothrow(swap)
-  iterator erase(const_iterator first, const_iterator last);
+  [[nodiscard]] const_iterator begin() const noexcept {
+    return _data;
+  }
+
+  [[nodiscard]] const_iterator end() const noexcept {
+    return _data + _size;
+  }
+
+  iterator insert(const_iterator pos, const T& value) {
+    size_t index = pos - begin();
+    if (_capacity == _size) {
+      vector(*this, _capacity == 0 ? 1 : _capacity * 2).swap(*this);
+    }
+
+    for (size_t i{_size}; i > index; --i) {
+      new (_data + i) T(std::move(_data[i - 1]));
+      _data[i - 1].~T();
+    }
+
+    new (_data + index) T(value);
+    ++_size;
+
+    return begin() + index;
+  }
+
+  iterator erase(const_iterator pos) {
+    return erase(pos, pos + 1);
+  }
+
+  iterator erase(const_iterator first, const_iterator last) {
+    size_t start = first - begin();
+    size_t end = last - begin();
+    size_t num_elements_to_remove = end - start;
+
+    for (size_t i = start; i < end; ++i) {
+      _data[i].~T();
+    }
+
+    for (size_t i = end; i < _size; ++i) {
+      new (_data + i - num_elements_to_remove) T(std::move(_data[i]));
+      _data[i].~T();
+    }
+    _size -= num_elements_to_remove;
+
+    return begin() + start;
+  }
+
+  friend std::ostream& operator<<(std::ostream& os, const vector& vec) {
+    for (const auto& elem : vec) {
+      os << elem << ' ';
+    }
+    os << '\n';
+    return os;
+  }
+
+private:
+  T* _data;
+  size_t _size;
+  size_t _capacity;
 };
